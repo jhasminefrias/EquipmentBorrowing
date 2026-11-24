@@ -417,3 +417,83 @@ Persistence was verified through the following test:
    Only the configuration in the Infrastructure layer and the connection string in the composition root (`App.axaml.cs`) would change (e.g., swapping `.UseSqlite()` for `.UseNpgsql()` or `.UseSqlServer()`). All domain models, interfaces, application services, ViewModels, and Avalonia Views would remain completely untouched.
 
 
+
+
+---
+
+# Laboratory Activity 4: Advanced Data-Driven Workflows and PostgreSQL Integration
+
+## 1. Overview of Changes
+Laboratory Activity 4 transitioned the Campus Equipment Borrowing System from local SQLite storage to an enterprise-grade relational database engine powered by **PostgreSQL** (via `Npgsql.EntityFrameworkCore.PostgreSQL`). The update expands domain capabilities, adds atomic multi-item loan transactions, enforces database-level partial unique constraints, and preserves historical records without hard deletion.
+
+---
+
+## 2. PostgreSQL Configuration & Secret-Free Architecture
+- **Provider:** `Npgsql.EntityFrameworkCore.PostgreSQL` version 8.0.8.
+- **Secret-Free Connection:** In accordance with the non-disclosure of credentials in repository code, connection strings fall back to local development defaults but are primarily read from the environment variable:
+  ```csharp
+  string connectionString = Environment.GetEnvironmentVariable("EQUIPMENT_DB_CONNECTION")
+      ?? "Host=localhost;Port=5432;Database=equipment_borrowing;Username=postgres;Password=postgres";
+  ```
+- **Execution & Migration:**
+  - Tools: `dotnet-ef` CLI version 8.0.8.
+  - Migration name: `PostgreSqlInitialCreate`.
+  - Apply command:
+    ```powershell
+    dotnet ef database update --project src/EquipmentBorrowing.Infrastructure --startup-project src/EquipmentBorrowing.Desktop
+    ```
+
+---
+
+## 3. Database Schema Constraints & Partial Indexing
+1. **Student Uniqueness (BR-01):** Case-insensitive unique index on `StudentNumber`.
+2. **Equipment Uniqueness (BR-05):** Unique index on `AssetTag`.
+3. **Single Active Borrowing Enforcement (BR-10 & BR-16):**
+   PostgreSQL enforces at the database level that an equipment item can have at most one active borrowing at any given moment using a partial unique index:
+   ```csharp
+   builder.HasIndex(b => b.EquipmentId)
+       .IsUnique()
+       .HasFilter("\"Status\" = 0");
+   ```
+4. **Referential Integrity & Foreign Keys (BR-14):** `StudentId` and `EquipmentId` reference parent records with `DeleteBehavior.Restrict`, strictly prohibiting hard-deleting active or historical loan participants.
+
+---
+
+## 4. Atomic Multi-Item Transactions & Clean Architecture (BR-12 & BR-15)
+To satisfy Clean Architecture principles without leaking Entity Framework or PostgreSQL dependencies into `EquipmentBorrowing.Application`:
+- **Unit of Work Abstraction (`IUnitOfWork`):** Defined in the Application layer, exposing transaction control (`BeginTransactionAsync`, `CommitAsync`, `RollbackAsync`).
+- **Concrete Implementation (`UnitOfWork`):** Implemented in `EquipmentBorrowing.Infrastructure.Persistence` wrapping EF Core's `IDbContextTransaction`.
+- **Atomic Multi-Item Checkout Service (`CheckOutMultipleEquipmentService`):**
+  - Validates minimum two distinct items (BR-12).
+  - Validates return date later than borrow date (BR-11).
+  - Validates student existence, eligibility, and active loan limits (BR-08, BR-09).
+  - Executes all item updates and borrowing records inside a single transaction. If any item is unavailable or an error occurs, the entire transaction rolls back cleanly with zero partial writes.
+
+---
+
+## 5. Dependency Injection & Context Lifetimes
+- **`EquipmentBorrowingDbContext`:** Registered with **Scoped** lifetime to ensure one shared context instance per transaction/request scope.
+- **Repositories & Unit of Work:** Registered with **Scoped** lifetime (`IStudentRepository`, `IEquipmentRepository`, `IBorrowingRepository`, `IUnitOfWork`).
+- **Application Services:** Registered with **Transient** lifetime (`BorrowEquipmentService`, `ReturnEquipmentService`, `StudentManagementService`, `EquipmentManagementService`, `CheckOutMultipleEquipmentService`).
+- **ViewModels:** Registered with **Transient** lifetime for child views and **Singleton** for root navigation.
+
+---
+
+## 6. Lab 4 Use Case Traceability Matrix
+
+| Use Case | Description | Primary Classes / Services Involved | Rules Enforced |
+|---|---|---|---|
+| **UC-01** | Browse Equipment Catalog | `EfEquipmentRepository.GetAllAsync` | BR-05, BR-06 |
+| **UC-02** | View Available Equipment | `EfEquipmentRepository.GetAvailableAsync` | BR-07, BR-10 |
+| **UC-03** | Issue Single Equipment Loan | `BorrowEquipmentService`, `EfBorrowingRepository` | BR-08, BR-09, BR-10, BR-11 |
+| **UC-04** | View Active Loans | `EfBorrowingRepository.GetActiveBorrowingsAsync` | BR-14, BR-16 |
+| **UC-05** | Return Equipment | `ReturnEquipmentService`, `EfBorrowingRepository` | BR-10, BR-13, BR-14 |
+| **UC-06** | Multi-Item Atomic Checkout | `CheckOutMultipleEquipmentService`, `IUnitOfWork` | BR-08, BR-09, BR-11, BR-12, BR-15 |
+| **UC-07** | View Student Loan History | `EfBorrowingRepository.GetByStudentIdAsync` | BR-14, BR-19 |
+| **UC-08** | View Equipment Loan History| `EfBorrowingRepository.GetByEquipmentIdAsync`| BR-14, BR-19 |
+| **UC-09** | Search & Filter Borrowings | `EfBorrowingRepository.SearchAsync` | BR-17 |
+| **UC-12** | Register Student | `StudentManagementService.RegisterStudentAsync` | BR-01, BR-02 |
+| **UC-13** | Edit Student Info | `StudentManagementService.UpdateStudentInfoAsync`| BR-01, BR-02, BR-03 |
+| **UC-14** | Toggle Student Eligibility | `StudentManagementService.SetBorrowingEligibilityAsync` | BR-04, BR-08 |
+| **UC-15** | Register Equipment | `EquipmentManagementService.RegisterEquipmentAsync` | BR-05, BR-06 |
+| **UC-16** | Edit Equipment Info | `EquipmentManagementService.UpdateEquipmentInfoAsync` | BR-05, BR-06, BR-07 |
