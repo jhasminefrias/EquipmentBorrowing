@@ -134,8 +134,8 @@ public class StudentsController : ControllerBase
             return NotFound(new ErrorResponseDto("NOT_FOUND", $"Student with ID {id} was not found."));
         }
 
-        var result = await _studentService.SetBorrowingEligibilityAsync(id, request.IsEligible, ct);
-        var student = result.Student ?? existing;
+        var result = await _studentService.ChangeEligibilityAsync(id, request.IsEligible, ct);
+        var student = await _studentRepository.GetByIdAsync(id, ct) ?? existing;
 
         return Ok(new StudentResponseDto(
             student.Id,
