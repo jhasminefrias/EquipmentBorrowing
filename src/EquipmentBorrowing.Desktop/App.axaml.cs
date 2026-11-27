@@ -1,13 +1,11 @@
+using System;
+using System.Net.Http;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
-using EquipmentBorrowing.Application.Interfaces;
-using EquipmentBorrowing.Application.Services;
+using EquipmentBorrowing.Desktop.Services;
 using EquipmentBorrowing.Desktop.ViewModels;
 using EquipmentBorrowing.Desktop.Views;
-using EquipmentBorrowing.Infrastructure.Persistence;
-using EquipmentBorrowing.Infrastructure.Repositories;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace EquipmentBorrowing.Desktop;
@@ -21,18 +19,11 @@ public partial class App : Avalonia.Application
         AvaloniaXamlLoader.Load(this);
     }
 
-    public override async void OnFrameworkInitializationCompleted()
+    public override void OnFrameworkInitializationCompleted()
     {
         var services = new ServiceCollection();
         ConfigureServices(services);
         Services = services.BuildServiceProvider();
-
-        // Initialize and seed database if empty
-        using (var scope = Services.CreateScope())
-        {
-            var dbContext = scope.ServiceProvider.GetRequiredService<EquipmentBorrowingDbContext>();
-            await DbInitializer.InitializeAsync(dbContext);
-        }
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
@@ -48,30 +39,21 @@ public partial class App : Avalonia.Application
 
     private static void ConfigureServices(IServiceCollection services)
     {
-        // 1. PostgreSQL Connection
-        string connectionString = Environment.GetEnvironmentVariable("EQUIPMENT_DB_CONNECTION")
-            ?? "Host=localhost;Port=5432;Database=equipment_borrowing;Username=postgres;Password=frias";
+        // 1. Configure HTTP Client pointing to ASP.NET Core REST API
+        string apiBaseUrl = Environment.GetEnvironmentVariable("EQUIPMENT_API_URL") ?? "http://localhost:5000";
 
-        services.AddDbContext<EquipmentBorrowingDbContext>(options =>
-            options.UseNpgsql(connectionString)
-                   .LogTo(Console.WriteLine, new[] { DbLoggerCategory.Database.Command.Name }, Microsoft.Extensions.Logging.LogLevel.Information));
+        services.AddSingleton<HttpClient>(sp => new HttpClient
+        {
+            BaseAddress = new Uri(apiBaseUrl),
+            Timeout = TimeSpan.FromSeconds(10)
+        });
 
-        // 2. Repositories & Unit of Work
-        services.AddScoped<IStudentRepository, EfStudentRepository>();
-        services.AddScoped<IEquipmentRepository, EfEquipmentRepository>();
-        services.AddScoped<IBorrowingRepository, EfBorrowingRepository>();
-        services.AddScoped<IUnitOfWork, UnitOfWork>();
+        // 2. Register API Client
+        services.AddSingleton<IApiClient, ApiClient>();
 
-        // 3. Application Services
-        services.AddTransient<BorrowEquipmentService>();
-        services.AddTransient<ReturnEquipmentService>();
-        services.AddTransient<StudentManagementService>();
-        services.AddTransient<EquipmentManagementService>();
-        services.AddTransient<CheckOutMultipleEquipmentService>();
-
-        // 4. ViewModels
+        // 3. ViewModels
         services.AddTransient<EquipmentViewModel>();
         services.AddTransient<BorrowingsViewModel>();
-        services.AddTransient<MainWindowViewModel>();
+        services.AddSingleton<MainWindowViewModel>();
     }
 }

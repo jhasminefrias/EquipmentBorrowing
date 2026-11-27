@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:EquipmentBorrowing.Desktop.ViewModels"
              xmlns:domain="using:EquipmentBorrowing.Domain"
+             xmlns:services="using:EquipmentBorrowing.Desktop.Services"
              xmlns:conv="using:EquipmentBorrowing.Desktop.Converters"
              x:Class="EquipmentBorrowing.Desktop.Views.EquipmentView"
              x:DataType="vm:EquipmentViewModel">
@@ -24,7 +25,7 @@
                      ItemsSource="{Binding EquipmentItems}"
                      SelectedItem="{Binding SelectedEquipment}">
 				<ListBox.ItemTemplate>
-					<DataTemplate DataType="domain:Equipment">
+					<DataTemplate DataType="services:ApiEquipmentDto">
 						<Grid ColumnDefinitions="120,*,100">
 							<TextBlock Grid.Column="0" Text="{Binding AssetTag}" />
 							<TextBlock Grid.Column="1" Text="{Binding Name}" />
@@ -52,7 +53,7 @@
                               SelectedItem="{Binding SelectedStudent}"
                               HorizontalAlignment="Stretch">
 						<ComboBox.ItemTemplate>
-							<DataTemplate DataType="domain:Student">
+							<DataTemplate DataType="services:ApiStudentDto">
 								<TextBlock Text="{Binding FullName}" />
 							</DataTemplate>
 						</ComboBox.ItemTemplate>

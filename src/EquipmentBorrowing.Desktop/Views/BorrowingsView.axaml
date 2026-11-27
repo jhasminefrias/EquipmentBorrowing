@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:EquipmentBorrowing.Desktop.ViewModels"
+             xmlns:services="using:EquipmentBorrowing.Desktop.Services"
              x:Class="EquipmentBorrowing.Desktop.Views.BorrowingsView"
              x:DataType="vm:BorrowingsViewModel">
 
@@ -18,7 +19,7 @@
                      ItemsSource="{Binding ActiveBorrowings}"
                      SelectedItem="{Binding SelectedBorrowing}">
 				<ListBox.ItemTemplate>
-					<DataTemplate DataType="vm:ActiveBorrowingItem">
+					<DataTemplate DataType="services:ApiBorrowingDto">
 						<Grid ColumnDefinitions="40,1.5*,1.5*,100">
 							<TextBlock Grid.Column="0" Text="{Binding BorrowingId}" />
 							<TextBlock Grid.Column="1" Text="{Binding EquipmentDisplay}" />

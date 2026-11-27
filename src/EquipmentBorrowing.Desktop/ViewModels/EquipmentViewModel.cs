@@ -1,26 +1,24 @@
+using System;
 using System.Collections.ObjectModel;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using EquipmentBorrowing.Application.Interfaces;
-using EquipmentBorrowing.Application.Services;
-using EquipmentBorrowing.Domain;
+using EquipmentBorrowing.Desktop.Services;
 
 namespace EquipmentBorrowing.Desktop.ViewModels;
 
 public partial class EquipmentViewModel : ViewModelBase
 {
-    private readonly IEquipmentRepository _equipmentRepository;
-    private readonly IStudentRepository _studentRepository;
-    private readonly BorrowEquipmentService _borrowEquipmentService;
+    private readonly IApiClient _api;
 
-    public ObservableCollection<Equipment> EquipmentItems { get; } = [];
-    public ObservableCollection<Student> Students { get; } = [];
+    public ObservableCollection<ApiEquipmentDto> EquipmentItems { get; } = [];
+    public ObservableCollection<ApiStudentDto> Students { get; } = [];
 
     [ObservableProperty]
-    private Equipment? selectedEquipment;
+    private ApiEquipmentDto? selectedEquipment;
 
     [ObservableProperty]
-    private Student? selectedStudent;
+    private ApiStudentDto? selectedStudent;
 
     [ObservableProperty]
     private DateTimeOffset? expectedReturnDate = DateTimeOffset.Now.AddDays(7);
@@ -34,15 +32,9 @@ public partial class EquipmentViewModel : ViewModelBase
     [ObservableProperty]
     private bool hasMessage;
 
-    public EquipmentViewModel(
-        IEquipmentRepository equipmentRepository,
-        IStudentRepository studentRepository,
-        BorrowEquipmentService borrowEquipmentService)
+    public EquipmentViewModel(IApiClient api)
     {
-        _equipmentRepository = equipmentRepository;
-        _studentRepository = studentRepository;
-        _borrowEquipmentService = borrowEquipmentService;
-
+        _api = api;
         _ = RefreshAllAsync();
     }
 
@@ -56,40 +48,40 @@ public partial class EquipmentViewModel : ViewModelBase
     [RelayCommand]
     public async Task LoadEquipmentAsync()
     {
-        int? previousSelectedId = SelectedEquipment?.Id;
-        EquipmentItems.Clear();
-
-        IReadOnlyList<Equipment> items = await _equipmentRepository.GetAllAsync();
-        foreach (Equipment item in items)
+        try
         {
-            EquipmentItems.Add(item);
+            EquipmentItems.Clear();
+            var items = await _api.GetEquipmentAsync();
+            foreach (var item in items)
+            {
+                EquipmentItems.Add(item);
+            }
         }
-
-        if (previousSelectedId.HasValue)
+        catch (Exception ex)
         {
-            SelectedEquipment = EquipmentItems.FirstOrDefault(e => e.Id == previousSelectedId.Value);
+            HasMessage = true;
+            IsSuccess = false;
+            StatusMessage = $"Unable to load equipment: {ex.Message}";
         }
     }
 
     [RelayCommand]
     public async Task LoadStudentsAsync()
     {
-        int? previousSelectedId = SelectedStudent?.Id;
-        Students.Clear();
-
-        IReadOnlyList<Student> students = await _studentRepository.GetAllAsync();
-        foreach (Student student in students)
+        try
         {
-            Students.Add(student);
+            Students.Clear();
+            var list = await _api.GetStudentsAsync();
+            foreach (var student in list)
+            {
+                Students.Add(student);
+            }
         }
-
-        if (previousSelectedId.HasValue)
+        catch (Exception ex)
         {
-            SelectedStudent = Students.FirstOrDefault(s => s.Id == previousSelectedId.Value);
-        }
-        else if (Students.Count > 0)
-        {
-            SelectedStudent = Students[0];
+            HasMessage = true;
+            IsSuccess = false;
+            StatusMessage = $"Unable to load students: {ex.Message}";
         }
     }
 
@@ -97,60 +89,33 @@ public partial class EquipmentViewModel : ViewModelBase
     private async Task BorrowAsync()
     {
         HasMessage = false;
-        StatusMessage = null;
-
-        // Presentation validation (Part I)
-        if (SelectedStudent is null)
-        {
-            SetMessage("Please select a student.", false);
-            return;
-        }
 
         if (SelectedEquipment is null)
         {
-            SetMessage("Please select an equipment item to borrow.", false);
+            StatusMessage = "Please select an equipment item to borrow.";
+            IsSuccess = false;
+            HasMessage = true;
             return;
         }
 
-        if (ExpectedReturnDate is null)
+        if (SelectedStudent is null)
         {
-            SetMessage("Please select an expected return date.", false);
+            StatusMessage = "Please select a student.";
+            IsSuccess = false;
+            HasMessage = true;
             return;
         }
 
-        DateOnly dateBorrowed = DateOnly.FromDateTime(DateTime.Today);
-        DateOnly expectedReturn = DateOnly.FromDateTime(ExpectedReturnDate.Value.DateTime);
+        DateOnly returnDate = DateOnly.FromDateTime(ExpectedReturnDate?.DateTime ?? DateTime.Today.AddDays(7));
+        var result = await _api.BorrowEquipmentAsync(SelectedStudent.Id, SelectedEquipment.Id, returnDate);
 
-        if (expectedReturn < dateBorrowed)
-        {
-            SetMessage("Expected return date cannot be earlier than today.", false);
-            return;
-        }
-
-        // Invoke application service (Part E)
-        var request = new BorrowEquipmentRequest(
-            SelectedStudent.Id,
-            SelectedEquipment.Id,
-            dateBorrowed,
-            expectedReturn);
-
-        BorrowEquipmentResult result = await _borrowEquipmentService.BorrowAsync(request);
-
-        if (result.Succeeded)
-        {
-            SetMessage($"Success: {result.Message} Equipment '{SelectedEquipment.Name}' borrowed by {SelectedStudent.FullName}.", true);
-            await LoadEquipmentAsync();
-        }
-        else
-        {
-            SetMessage($"Borrowing Failed: {result.Message}", false);
-        }
-    }
-
-    private void SetMessage(string message, bool success)
-    {
-        StatusMessage = message;
-        IsSuccess = success;
+        StatusMessage = result.Message;
+        IsSuccess = result.Success;
         HasMessage = true;
+
+        if (result.Success)
+        {
+            await RefreshAllAsync();
+        }
     }
 }
