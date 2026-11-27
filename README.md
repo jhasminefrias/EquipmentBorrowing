@@ -497,3 +497,251 @@ To satisfy Clean Architecture principles without leaking Entity Framework or Pos
 | **UC-14** | Toggle Student Eligibility | `StudentManagementService.SetBorrowingEligibilityAsync` | BR-04, BR-08 |
 | **UC-15** | Register Equipment | `EquipmentManagementService.RegisterEquipmentAsync` | BR-05, BR-06 |
 | **UC-16** | Edit Equipment Info | `EquipmentManagementService.UpdateEquipmentInfoAsync` | BR-05, BR-06, BR-07 |
+
+---
+
+# Laboratory Activity 5: API Integration and Acceptance Testing
+
+Laboratory Activity 5 advances the Campus Equipment Borrowing System by introducing an **ASP.NET Core REST API** (`EquipmentBorrowing.Api`) over the existing domain logic and PostgreSQL infrastructure. The Avalonia Desktop application (`EquipmentBorrowing.Desktop`) has been refactored into a **pure asynchronous HTTP client**, completely decoupling the presentation layer from direct database connections, Entity Framework Core, and SQL queries.
+
+---
+
+## 1. System Architecture & Tier Decoupling
+
+The solution is divided into distinct, loosely-coupled layers:
+
+```text
++-----------------------------------------------------------------------+
+|              PRESENTATION LAYER (EquipmentBorrowing.Desktop)          |
+|  - Avalonia UI (XAML Views & ViewModels with CommunityToolkit.Mvvm)   |
+|  - IApiClient / ApiClient (Pure asynchronous HTTP via HttpClient)      |
+|  - NO DbContext, NO SQL, NO direct PostgreSQL/Npgsql dependencies     |
++-----------------------------------------------------------------------+
+                                   │
+                                   │ HTTP / JSON (REST API /api/v1)
+                                   ▼
++-----------------------------------------------------------------------+
+|                    API HOST (EquipmentBorrowing.Api)                  |
+|  - ASP.NET Core 8 Web API Controllers with OpenAPI / Swagger UI       |
+|  - Global Exception & Error Handling Middleware ({ "code", "message" })|
+|  - Request Validation, Status Code Mapping (200, 201, 400, 404, 409)  |
++-----------------------------------------------------------------------+
+                                   │
+                                   │ C# Method Calls / DTOs
+                                   ▼
++-----------------------------------------------------------------------+
+|              APPLICATION LAYER (EquipmentBorrowing.Application)       |
+|  - Domain Services: BorrowEquipmentService, ReturnEquipmentService   |
+|  - Multi-Item Atomic Checkout: CheckOutMultipleEquipmentService       |
+|  - Management Services: StudentManagementService, EquipmentManagement |
+|  - Abstractions: IStudentRepository, IEquipmentRepository, IUnitOfWork |
++-----------------------------------------------------------------------+
+                                   │
+                                   │ Entity State Tracking & LINQ
+                                   ▼
++-----------------------------------------------------------------------+
+|            INFRASTRUCTURE LAYER (EquipmentBorrowing.Infrastructure)   |
+|  - EquipmentBorrowingDbContext (EF Core 8 with Npgsql)                 |
+|  - PostgreSQL Repositories, Migrations, UnitOfWork (IDbContextTrans)  |
+|  - Database Constraints: Partial Unique Indexes, Foreign Key Restrict  |
++-----------------------------------------------------------------------+
+                                   │
+                                   │ TCP / SQL (Port 5432)
+                                   ▼
++-----------------------------------------------------------------------+
+|                     DATABASE ENGINE (PostgreSQL)                      |
+|  - Tables: Students, Equipment, Borrowings, __EFMigrationsHistory     |
++-----------------------------------------------------------------------+
+```
+
+### Architectural Boundaries
+1. **Desktop Independence:** `EquipmentBorrowing.Desktop` only references `System.Net.Http` and standard BCL types. It communicates with the backend solely over HTTP via `IApiClient`.
+2. **API Host Responsibility:** `EquipmentBorrowing.Api` hosts the endpoints, handles serialization (`System.Text.Json`), maps routes under `/api/v1`, and provides Swagger documentation.
+3. **Application & Domain Integrity:** All business rules (BR-01 to BR-19) remain enforced in the application and domain layers, backed by PostgreSQL partial indexes and transactional unit of work.
+
+---
+
+## 2. Configuration & Secret-Free Architecture
+
+To adhere to security best practices and prevent credentials from leaking into source control:
+
+### Environment Variables
+| Variable | Purpose | Default / Fallback |
+|---|---|---|
+| `EQUIPMENT_DB_CONNECTION` | PostgreSQL connection string used by `EquipmentBorrowing.Api` | `Host=localhost;Port=5432;Database=equipment_borrowing;Username=postgres;Password=postgres` |
+| `EQUIPMENT_API_URL` | Base URL used by `EquipmentBorrowing.Desktop` | `http://localhost:5000/api/v1/` |
+
+### Setting Environment Variables (Optional)
+In PowerShell:
+```powershell
+$env:EQUIPMENT_DB_CONNECTION="Host=localhost;Port=5432;Database=equipment_borrowing;Username=myuser;Password=mypassword"
+$env:EQUIPMENT_API_URL="http://localhost:5000/api/v1/"
+```
+
+In Linux / macOS Bash:
+```bash
+export EQUIPMENT_DB_CONNECTION="Host=localhost;Port=5432;Database=equipment_borrowing;Username=myuser;Password=mypassword"
+export EQUIPMENT_API_URL="http://localhost:5000/api/v1/"
+```
+
+---
+
+## 3. How to Run the System
+
+### Prerequisites
+- **.NET 8.0 SDK** (verify with `dotnet --version`)
+- **PostgreSQL 14+** running locally on port `5432` with a database named `equipment_borrowing`
+
+### Step 1: Apply Database Migrations
+Ensure the database schema is up-to-date:
+```powershell
+dotnet ef database update --project src/EquipmentBorrowing.Infrastructure --startup-project src/EquipmentBorrowing.Api
+```
+
+### Step 2: Start the Web API
+Launch the REST API server:
+```powershell
+dotnet run --project src/EquipmentBorrowing.Api --urls "http://localhost:5000"
+```
+The API starts listening at `http://localhost:5000`.
+
+### Step 3: Explore API Documentation (Swagger / OpenAPI)
+Open your web browser and navigate to:
+```text
+http://localhost:5000/swagger
+```
+- Interactive Swagger UI is available to inspect and test all 16 endpoints.
+- Raw OpenAPI JSON specification is available at `http://localhost:5000/swagger/v1/swagger.json`.
+
+### Step 4: Run the Avalonia Desktop Client
+In a separate terminal window, launch the desktop interface:
+```powershell
+dotnet run --project src/EquipmentBorrowing.Desktop
+```
+The Avalonia UI will connect asynchronously to `http://localhost:5000/api/v1/` to load students, equipment inventory, and active borrowings.
+
+---
+
+## 4. API Endpoint Contract Catalog (API-01 to API-16)
+
+All endpoints use JSON over HTTP, UTF-8, and are prefixed with `/api/v1`.
+Error responses strictly follow the contract shape:
+```json
+{
+  "code": "ERROR_CODE",
+  "message": "Human-readable explanation of the issue."
+}
+```
+
+| API ID | Method | Route | Description / Success Response | Error Codes & Rules |
+|---|---|---|---|---|
+| **API-01** | `GET` | `/api/v1/equipment?available={bool}` | List equipment catalog. Filter by `available` status. Returns `200 OK` array. | `400` malformed boolean (BR-05–07, BR-10) |
+| **API-02** | `GET` | `/api/v1/students?search={term}` | List students with optional name/number search. Returns `200 OK` array. | `400` invalid query (BR-01–03) |
+| **API-03** | `GET` | `/api/v1/students/{id}` | Get student details by ID. Returns `200 OK` object. | `404` student not found (BR-01–03) |
+| **API-04** | `POST` | `/api/v1/students` | Register a new student (`studentNumber`, `fullName`, `contact`). Returns `201 Created` with `Location` header. | `400` blank fields, `409` duplicate student number (BR-01–02, BR-16) |
+| **API-05** | `PUT` | `/api/v1/students/{id}` | Update student details (`studentNumber`, `fullName`, `contact`). Returns `200 OK`. | `400` invalid, `404` not found, `409` duplicate (BR-01–03, BR-14) |
+| **API-06** | `PATCH` | `/api/v1/students/{id}/eligibility` | Toggle student borrowing eligibility (`{ "isEligible": bool }`). Returns `200 OK`. | `400` invalid, `404` not found (BR-04, BR-08) |
+| **API-07** | `GET` | `/api/v1/equipment/{id}` | Get equipment item details by ID. Returns `200 OK` object. | `404` equipment not found (BR-05–07) |
+| **API-08** | `POST` | `/api/v1/equipment` | Register new equipment (`equipmentCode`, `name`, `description`). Returns `201 Created` with `Location` header. | `400` invalid, `409` duplicate asset tag (BR-05–06, BR-16) |
+| **API-09** | `PUT` | `/api/v1/equipment/{id}` | Update equipment info (`equipmentCode`, `name`, `description`). Protected state cannot be changed. Returns `200 OK`. | `400` invalid/protected fields, `404` not found, `409` duplicate (BR-05–07, BR-14) |
+| **API-10** | `POST` | `/api/v1/borrowings` | Issue a single equipment loan (`studentId`, `equipmentId`, `expectedReturnDate`). Returns `201 Created` with `Location` header. | `400` invalid date, `404` missing entity, `409` ineligible / unavailable / limit exceeded (BR-08–11, BR-14–16) |
+| **API-11** | `POST` | `/api/v1/checkout-requests` | Atomic multi-item loan checkout (`studentId`, `equipmentIds: [...]`, `expectedReturnDate`). Returns `201 Created`. | `400` <2 items / duplicates, `404` missing, `409` conflict / limit exceeded (BR-08–12, BR-15–16) |
+| **API-12** | `POST` | `/api/v1/borrowings/{id}/return` | Process equipment return. Empty body `{}`. Sets return date and marks item available. Returns `200 OK`. | `404` not found, `409` already returned (BR-10, BR-13–14) |
+| **API-13** | `GET` | `/api/v1/borrowings/{id}` | Get borrowing record details by ID. Returns `200 OK`. | `404` borrowing not found (BR-14) |
+| **API-14** | `GET` | `/api/v1/borrowings` | Query borrowings with `search`, `status` (`Active`/`Returned`/`All`), `sort` (`borrowedDate`/`expectedReturnDate`), `direction` (`asc`/`desc`). Returns `200 OK` array. | `400` unsupported filter/sort parameters (BR-14, BR-17) |
+| **API-15** | `GET` | `/api/v1/students/{id}/borrowings` | View complete loan history for a student. Returns `200 OK` array. | `404` student not found (BR-14, BR-19) |
+| **API-16** | `GET` | `/api/v1/equipment/{id}/borrowings` | View complete loan history for an equipment item. Returns `200 OK` array. | `404` equipment not found (BR-14, BR-19) |
+| **RESET** | `POST` | `/api/v1/testing/reset` | Resets the database to the repeatable acceptance test dataset (S1–S4, E1–E7). Returns `200 OK`. | For automated and manual testing convenience. |
+
+---
+
+## 5. Acceptance Test Suite (T01 – T08) & Repeatable Dataset
+
+### Controlled Dataset Specification (Reference Date: `2026-11-10`)
+- **Students:**
+  - `S1`: `ST-100`, Ada Cruz, Eligible. Has 1 active loan (`E1`) and 1 returned loan (`E3`).
+  - `S2`: `ST-200`, Ben Diaz, Ineligible (`isEligible = false`). 0 active loans.
+  - `S3`: `ST-300`, Cara Lim, Eligible. Has 2 active loans (`E4`, `E5`).
+  - `S4`: `ST-400`, Dani Ong, Eligible. 0 active loans.
+- **Equipment:**
+  - `E1`: `EQ-001`, Camera, Unavailable (active loan with `S1`).
+  - `E2`: `EQ-002`, Laptop, Available.
+  - `E3`: `EQ-003`, Projector, Available (returned by `S1` on 2026-11-08).
+  - `E4`: `EQ-004`, Tablet, Unavailable (active loan with `S3`).
+  - `E5`: `EQ-005`, Microphone, Unavailable (active loan with `S3`).
+  - `E6`: `EQ-006`, Tripod, Available.
+  - `E7`: `EQ-007`, Speaker, Available.
+
+### Acceptance Test Matrix
+| Test ID | Target Endpoints | Objectives & Verifications |
+|---|---|---|
+| **T01** | API-01–03, 07, 13–16 | Verify read operations execute independently of Avalonia; OpenAPI schema matches all routes; missing records return `404`; wrong methods return `405`. |
+| **T02** | API-04–06 | Create/edit student, toggle eligibility. Verify unique `studentNumber` rejection (`409`), blank name rejection (`400`), and restricted students blocked from borrowing. |
+| **T03** | API-07–09 | Create/edit equipment. Verify unique `equipmentCode` rejection (`409`), blank name rejection (`400`), and protection of availability status against direct edits. |
+| **T04** | API-10, 12, 13 | Single item borrow and return. Verify expected return date validation (`400`), ineligible borrower rejection (`409`), unavailable item rejection (`409`), and return availability restoration. |
+| **T05** | API-10, 11 | Multi-item checkout atomicity. Verify `<2` items rejected (`400`), 3-item quota enforcement (`409`), and atomic rollback (zero partial writes) when one item fails. |
+| **T06** | API-14–16 | Query loan histories, case-insensitive search, status filtering (`Active`/`Returned`), and sorting order. |
+| **T07** | API-01–16 | Verify Avalonia operates purely as an asynchronous HTTP client, showing loading spinners, error alerts, and auto-refreshing lists upon state changes. |
+| **T08** | API-01–16 | Failure diagnostics: distinguish unreachable API (no HTTP response / network exception) from reachable API server errors (`500 InternalServerError`). |
+
+---
+
+## 6. Implementation Baseline Record
+
+| Field | Record Entry |
+|---|---|
+| **Lab 4 Submitted Commit / Snapshot** | Commit `e83b13a` (`db5f993` merge snapshot). Identified from Git repository log after completing PostgreSQL migrations and use case implementations. |
+| **Baseline Limitations** | Direct database connection (`DbContext`) was previously hosted in Avalonia Desktop composition root (`App.axaml.cs`). Desktop was tightly coupled to EF Core. |
+| **Lab 5 Revision and Tag** | Tag `lab4-submitted` points to baseline `e83b13a`. Final completed revision is tagged `lab5-submitted`. |
+| **Before / After Architectural Boundary** | **Before:** Desktop referenced `EquipmentBorrowing.Infrastructure` directly and instantiated `EquipmentBorrowingDbContext`.<br>**After:** Desktop references `EquipmentBorrowing.Domain` and calls `EquipmentBorrowing.Api` over HTTP via `IApiClient`. Database access is strictly confined behind the API. |
+| **Migration & Refactoring Notes** | Preserved existing `PostgreSqlInitialCreate` migration. Added `EquipmentBorrowing.Api` with controllers, Swagger UI, and global error middleware. Created `IApiClient` / `ApiClient` in Desktop. |
+| **Reproduction Instructions** | Follow Section 3 above: run database migration, start API at `http://localhost:5000`, open Swagger, and start Desktop application. Reset data via `POST /api/v1/testing/reset`. |
+
+---
+
+## 7. API-to-Use-Case Traceability Matrix
+
+| Lab 4 Use Case | Rules Enforced | Lab 5 Endpoint | Tests | Implementation Reference | Evidence Reference |
+|---|---|---|---|---|---|
+| **UC-01: Browse Catalog** | BR-05, BR-06, BR-07, BR-10, BR-18, BR-19 | API-01 | T01, T07 | `EquipmentController.GetEquipment()` | Swagger GET `/api/v1/equipment`, Avalonia Equipment Directory View |
+| **UC-02: View Available Equipment** | BR-10, BR-18, BR-19 | API-01 | T01, T07 | `EquipmentController.GetEquipment(available: true)` | Swagger GET `/api/v1/equipment?available=true`, Avalonia Directory filter |
+| **UC-03: Issue Single Loan** | BR-08, BR-09, BR-10, BR-11, BR-14, BR-15, BR-16, BR-18, BR-19 | API-10, API-13 | T04, T07 | `BorrowingsController.Borrow()`, `BorrowEquipmentService.BorrowAsync()` | POST `/api/v1/borrowings` returns `201 Created` with `Location` header |
+| **UC-04: View Active Loans** | BR-14, BR-18, BR-19 | API-14 | T01, T06, T07 | `BorrowingsController.GetBorrowings(status: "Active")` | GET `/api/v1/borrowings?status=Active`, Avalonia Active Borrowings View |
+| **UC-05: Return Equipment** | BR-10, BR-13, BR-14, BR-15, BR-16, BR-18, BR-19 | API-12, API-13 | T04, T07 | `BorrowingsController.Return()`, `ReturnEquipmentService.ReturnAsync()` | POST `/api/v1/borrowings/{id}/return` returns `200 OK` |
+| **UC-06: Multi-Item Checkout** | BR-08, BR-09, BR-11, BR-12, BR-14, BR-15, BR-16, BR-18, BR-19 | API-11 | T05, T07 | `BorrowingsController.CheckoutMultiple()`, `CheckOutMultipleEquipmentService` | POST `/api/v1/checkout-requests` returns `201 Created` or rolls back |
+| **UC-07: View Student Loan History** | BR-14, BR-18, BR-19 | API-02, API-03, API-15 | T01, T06, T07 | `StudentsController.GetStudentBorrowings()` | GET `/api/v1/students/{id}/borrowings` returns full historical array |
+| **UC-08: View Equipment Loan History** | BR-14, BR-18, BR-19 | API-01, API-07, API-16 | T01, T06, T07 | `EquipmentController.GetEquipmentBorrowings()` | GET `/api/v1/equipment/{id}/borrowings` returns historical loan records |
+| **UC-09: Search & Filter Loans** | BR-17, BR-18, BR-19 | API-14 | T06, T07 | `BorrowingsController.GetBorrowings()` | GET `/api/v1/borrowings?search=...&status=...&sort=...&direction=...` |
+| **UC-12: Register Student** | BR-01, BR-02, BR-16, BR-18, BR-19 | API-04 | T02, T07 | `StudentsController.CreateStudent()`, `StudentManagementService` | POST `/api/v1/students` returns `201 Created` with `Location` header |
+| **UC-13: Edit Student Info** | BR-01, BR-02, BR-03, BR-14, BR-16, BR-18, BR-19 | API-02, API-03, API-05 | T02, T07 | `StudentsController.UpdateStudent()`, `StudentManagementService` | PUT `/api/v1/students/{id}` returns `200 OK` |
+| **UC-14: Toggle Student Eligibility** | BR-04, BR-08, BR-13, BR-14, BR-18, BR-19 | API-02, API-03, API-06 | T02, T07 | `StudentsController.SetEligibility()`, `StudentManagementService` | PATCH `/api/v1/students/{id}/eligibility` returns `200 OK` |
+| **UC-15: Register Equipment** | BR-05, BR-06, BR-10, BR-16, BR-18, BR-19 | API-08 | T03, T07 | `EquipmentController.CreateEquipment()`, `EquipmentManagementService` | POST `/api/v1/equipment` returns `201 Created` with `Location` header |
+| **UC-16: Edit Equipment Info** | BR-05, BR-06, BR-07, BR-10, BR-14, BR-16, BR-18, BR-19 | API-01, API-07, API-09 | T03, T07 | `EquipmentController.UpdateEquipment()`, `EquipmentManagementService` | PUT `/api/v1/equipment/{id}` returns `200 OK` |
+
+---
+
+## 8. Git Tagging Instructions
+
+To mark the submission milestones in Git:
+
+1. **Tag the Lab 4 baseline:**
+   ```powershell
+   git tag lab4-submitted e83b13a
+   ```
+
+2. **Commit the final Lab 5 changes:**
+   ```powershell
+   git add README.md
+   git commit -m "docs: complete Laboratory Activity 5 documentation in README"
+   ```
+
+3. **Tag the completed Lab 5 revision:**
+   ```powershell
+   git tag lab5-submitted
+   ```
+
+4. **Push commits and tags to remote (if applicable):**
+   ```powershell
+   git push origin main --tags
+   ```
+
