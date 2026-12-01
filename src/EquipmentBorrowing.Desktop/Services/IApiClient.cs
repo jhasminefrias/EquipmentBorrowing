@@ -2,9 +2,36 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using EquipmentBorrowing.Domain;
 
 namespace EquipmentBorrowing.Desktop.Services;
+
+public enum ApiOutcomeKind
+{
+    Success,
+    Rejected,
+    ServerError,
+    Unreachable,
+    UnknownOutcome
+}
+
+public sealed record ApiOperationResult(
+    bool Success,
+    ApiOutcomeKind Outcome,
+    string Message,
+    int? StatusCode = null);
+
+public sealed class ApiClientException : Exception
+{
+    public ApiOutcomeKind Outcome { get; }
+    public int? StatusCode { get; }
+
+    public ApiClientException(ApiOutcomeKind outcome, string message, int? statusCode = null, Exception? innerException = null)
+        : base(message, innerException)
+    {
+        Outcome = outcome;
+        StatusCode = statusCode;
+    }
+}
 
 public sealed record ApiStudentDto(int Id, string StudentNumber, string FullName, string? Contact, bool IsEligible)
 {
@@ -41,6 +68,6 @@ public interface IApiClient
     Task<IReadOnlyList<ApiEquipmentDto>> GetEquipmentAsync(bool? availableOnly = null, CancellationToken ct = default);
     Task<IReadOnlyList<ApiStudentDto>> GetStudentsAsync(string? search = null, CancellationToken ct = default);
     Task<IReadOnlyList<ApiBorrowingDto>> GetActiveBorrowingsAsync(CancellationToken ct = default);
-    Task<(bool Success, string Message)> BorrowEquipmentAsync(int studentId, int equipmentId, DateOnly expectedReturnDate, CancellationToken ct = default);
-    Task<(bool Success, string Message)> ReturnEquipmentAsync(int borrowingId, CancellationToken ct = default);
+    Task<ApiOperationResult> BorrowEquipmentAsync(int studentId, int equipmentId, DateOnly expectedReturnDate, CancellationToken ct = default);
+    Task<ApiOperationResult> ReturnEquipmentAsync(int borrowingId, CancellationToken ct = default);
 }

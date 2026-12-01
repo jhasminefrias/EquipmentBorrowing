@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -24,8 +25,7 @@ public sealed class ApiClient : IApiClient
             ? "/api/v1/equipment?available=true"
             : "/api/v1/equipment";
 
-        var response = await _http.GetFromJsonAsync<List<ApiEquipmentDto>>(url, JsonOptions, ct);
-        return response ?? [];
+        return await GetJsonListAsync<ApiEquipmentDto>(url, ct);
     }
 
     public async Task<IReadOnlyList<ApiStudentDto>> GetStudentsAsync(string? search = null, CancellationToken ct = default)
@@ -34,54 +34,159 @@ public sealed class ApiClient : IApiClient
             ? "/api/v1/students"
             : $"/api/v1/students?search={Uri.EscapeDataString(search)}";
 
-        var response = await _http.GetFromJsonAsync<List<ApiStudentDto>>(url, JsonOptions, ct);
-        return response ?? [];
+        return await GetJsonListAsync<ApiStudentDto>(url, ct);
     }
 
     public async Task<IReadOnlyList<ApiBorrowingDto>> GetActiveBorrowingsAsync(CancellationToken ct = default)
     {
-        var response = await _http.GetFromJsonAsync<List<ApiBorrowingDto>>("/api/v1/borrowings?status=Active", JsonOptions, ct);
-        return response ?? [];
+        return await GetJsonListAsync<ApiBorrowingDto>("/api/v1/borrowings?status=Active", ct);
     }
 
-    public async Task<(bool Success, string Message)> BorrowEquipmentAsync(int studentId, int equipmentId, DateOnly expectedReturnDate, CancellationToken ct = default)
+    public async Task<ApiOperationResult> BorrowEquipmentAsync(
+        int studentId,
+        int equipmentId,
+        DateOnly expectedReturnDate,
+        CancellationToken ct = default)
+    {
+        var payload = new { studentId, equipmentId, expectedReturnDate };
+        return await PostMutationAsync("/api/v1/borrowings", payload, "Equipment successfully borrowed!", ct);
+    }
+
+    public async Task<ApiOperationResult> ReturnEquipmentAsync(int borrowingId, CancellationToken ct = default)
+    {
+        return await PostMutationAsync($"/api/v1/borrowings/{borrowingId}/return", new { }, "Equipment successfully returned!", ct);
+    }
+
+    private async Task<IReadOnlyList<T>> GetJsonListAsync<T>(string url, CancellationToken ct)
     {
         try
         {
-            var payload = new { studentId, equipmentId, expectedReturnDate };
-            var response = await _http.PostAsJsonAsync("/api/v1/borrowings", payload, JsonOptions, ct);
-
+            using var response = await _http.GetAsync(url, ct);
             if (response.IsSuccessStatusCode)
             {
-                return (true, "Equipment successfully borrowed!");
+                var items = await response.Content.ReadFromJsonAsync<List<T>>(JsonOptions, ct);
+                return items ?? [];
             }
 
-            var err = await response.Content.ReadFromJsonAsync<ApiErrorDto>(JsonOptions, ct);
-            return (false, err?.Message ?? $"Request failed with status code {(int)response.StatusCode}.");
+            int statusCode = (int)response.StatusCode;
+            string errorMessage = await TryReadErrorMessageAsync(response, ct);
+
+            if (statusCode >= 500)
+            {
+                throw new ApiClientException(
+                    ApiOutcomeKind.ServerError,
+                    $"Server error (HTTP {statusCode}): {errorMessage}",
+                    statusCode);
+            }
+
+            throw new ApiClientException(
+                ApiOutcomeKind.Rejected,
+                $"API rejected request (HTTP {statusCode}): {errorMessage}",
+                statusCode);
         }
-        catch (HttpRequestException)
+        catch (ApiClientException)
         {
-            return (false, "Cannot reach the API server. Please ensure the API is running at http://localhost:5000.");
+            throw;
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new ApiClientException(
+                ApiOutcomeKind.Unreachable,
+                $"Cannot reach the API server (no HTTP response received). Ensure the API is running at {_http.BaseAddress}.",
+                null,
+                ex);
+        }
+        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw new ApiClientException(
+                ApiOutcomeKind.Unreachable,
+                $"Request timed out waiting for API server at {_http.BaseAddress} (no HTTP response received).",
+                null,
+                ex);
         }
     }
 
-    public async Task<(bool Success, string Message)> ReturnEquipmentAsync(int borrowingId, CancellationToken ct = default)
+    private async Task<ApiOperationResult> PostMutationAsync<TPayload>(
+        string url,
+        TPayload payload,
+        string successMessage,
+        CancellationToken ct)
     {
+        bool responseStarted = false;
         try
         {
-            var response = await _http.PostAsJsonAsync($"/api/v1/borrowings/{borrowingId}/return", new { }, JsonOptions, ct);
+            using var response = await _http.PostAsJsonAsync(url, payload, JsonOptions, ct);
+            responseStarted = true;
+
             if (response.IsSuccessStatusCode)
             {
-                return (true, "Equipment successfully returned!");
+                return new ApiOperationResult(true, ApiOutcomeKind.Success, successMessage, (int)response.StatusCode);
             }
 
-            var err = await response.Content.ReadFromJsonAsync<ApiErrorDto>(JsonOptions, ct);
-            return (false, err?.Message ?? $"Return failed with status code {(int)response.StatusCode}.");
+            int statusCode = (int)response.StatusCode;
+            string errorMessage = await TryReadErrorMessageAsync(response, ct);
+
+            if (statusCode >= 500)
+            {
+                return new ApiOperationResult(
+                    false,
+                    ApiOutcomeKind.ServerError,
+                    $"Server error (HTTP {statusCode}): {errorMessage}",
+                    statusCode);
+            }
+
+            return new ApiOperationResult(
+                false,
+                ApiOutcomeKind.Rejected,
+                errorMessage,
+                statusCode);
+        }
+        catch (HttpRequestException ex) when (responseStarted || ex.HttpRequestError == HttpRequestError.ResponseEnded)
+        {
+            return new ApiOperationResult(
+                false,
+                ApiOutcomeKind.UnknownOutcome,
+                "Outcome unknown: connection was interrupted while awaiting commit confirmation. No automatic retry was attempted; verify current records before retrying.");
+        }
+        catch (IOException)
+        {
+            return new ApiOperationResult(
+                false,
+                ApiOutcomeKind.UnknownOutcome,
+                "Outcome unknown: connection was interrupted while reading commit confirmation. No automatic retry was attempted; verify current records before retrying.");
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new ApiOperationResult(
+                false,
+                ApiOutcomeKind.UnknownOutcome,
+                "Outcome unknown: commit confirmation timed out after dispatch. No automatic retry was attempted; refresh and verify state before retrying.");
         }
         catch (HttpRequestException)
         {
-            return (false, "Cannot reach the API server. Please ensure the API is running at http://localhost:5000.");
+            return new ApiOperationResult(
+                false,
+                ApiOutcomeKind.Unreachable,
+                $"Cannot reach the API server (no HTTP response received). Please ensure the API is running at {_http.BaseAddress}.");
         }
+    }
+
+    private static async Task<string> TryReadErrorMessageAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            var err = await response.Content.ReadFromJsonAsync<ApiErrorDto>(JsonOptions, ct);
+            if (!string.IsNullOrWhiteSpace(err?.Message))
+            {
+                return err.Message;
+            }
+        }
+        catch
+        {
+            // Ignore malformed non-JSON error bodies and return safe status message
+        }
+
+        return $"Request failed with HTTP status {(int)response.StatusCode}.";
     }
 
     private sealed record ApiErrorDto(string? Code, string? Message);

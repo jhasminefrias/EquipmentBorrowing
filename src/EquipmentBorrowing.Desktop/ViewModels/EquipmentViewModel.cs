@@ -32,6 +32,12 @@ public partial class EquipmentViewModel : ViewModelBase
     [ObservableProperty]
     private bool hasMessage;
 
+    [ObservableProperty]
+    private bool isLoading;
+
+    [ObservableProperty]
+    private bool hasUnknownOutcome;
+
     public EquipmentViewModel(IApiClient api)
     {
         _api = api;
@@ -41,8 +47,16 @@ public partial class EquipmentViewModel : ViewModelBase
     [RelayCommand]
     public async Task RefreshAllAsync()
     {
-        await LoadEquipmentAsync();
-        await LoadStudentsAsync();
+        IsLoading = true;
+        try
+        {
+            await LoadEquipmentAsync();
+            await LoadStudentsAsync();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
     }
 
     [RelayCommand]
@@ -50,12 +64,18 @@ public partial class EquipmentViewModel : ViewModelBase
     {
         try
         {
-            EquipmentItems.Clear();
             var items = await _api.GetEquipmentAsync();
+            EquipmentItems.Clear();
             foreach (var item in items)
             {
                 EquipmentItems.Add(item);
             }
+        }
+        catch (ApiClientException ex)
+        {
+            HasMessage = true;
+            IsSuccess = false;
+            StatusMessage = ex.Message;
         }
         catch (Exception ex)
         {
@@ -70,12 +90,18 @@ public partial class EquipmentViewModel : ViewModelBase
     {
         try
         {
-            Students.Clear();
             var list = await _api.GetStudentsAsync();
+            Students.Clear();
             foreach (var student in list)
             {
                 Students.Add(student);
             }
+        }
+        catch (ApiClientException ex)
+        {
+            HasMessage = true;
+            IsSuccess = false;
+            StatusMessage = ex.Message;
         }
         catch (Exception ex)
         {
@@ -86,9 +112,10 @@ public partial class EquipmentViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private async Task BorrowAsync()
+    public async Task BorrowAsync()
     {
         HasMessage = false;
+        HasUnknownOutcome = false;
 
         if (SelectedEquipment is null)
         {
@@ -106,16 +133,43 @@ public partial class EquipmentViewModel : ViewModelBase
             return;
         }
 
-        DateOnly returnDate = DateOnly.FromDateTime(ExpectedReturnDate?.DateTime ?? DateTime.Today.AddDays(7));
-        var result = await _api.BorrowEquipmentAsync(SelectedStudent.Id, SelectedEquipment.Id, returnDate);
-
-        StatusMessage = result.Message;
-        IsSuccess = result.Success;
-        HasMessage = true;
-
-        if (result.Success)
+        IsLoading = true;
+        try
         {
-            await RefreshAllAsync();
+            DateOnly returnDate = DateOnly.FromDateTime(ExpectedReturnDate?.DateTime ?? DateTime.Today.AddDays(7));
+            ApiOperationResult result = await _api.BorrowEquipmentAsync(SelectedStudent.Id, SelectedEquipment.Id, returnDate);
+
+            StatusMessage = result.Message;
+            IsSuccess = result.Success;
+            HasMessage = true;
+            HasUnknownOutcome = result.Outcome == ApiOutcomeKind.UnknownOutcome;
+
+            if (result.Success)
+            {
+                await LoadEquipmentAsync();
+                await LoadStudentsAsync();
+            }
+            else if (result.Outcome == ApiOutcomeKind.UnknownOutcome)
+            {
+                // Do not retry mutation; try a read-only refresh so staff can inspect fresh state
+                try
+                {
+                    var items = await _api.GetEquipmentAsync();
+                    EquipmentItems.Clear();
+                    foreach (var item in items)
+                    {
+                        EquipmentItems.Add(item);
+                    }
+                }
+                catch
+                {
+                    // Keep unknown outcome warning intact if refresh also cannot reach API
+                }
+            }
+        }
+        finally
+        {
+            IsLoading = false;
         }
     }
 }

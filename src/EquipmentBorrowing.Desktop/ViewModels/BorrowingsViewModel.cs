@@ -28,6 +28,12 @@ public partial class BorrowingsViewModel : ViewModelBase
     [ObservableProperty]
     private bool hasMessage;
 
+    [ObservableProperty]
+    private bool isLoading;
+
+    [ObservableProperty]
+    private bool hasUnknownOutcome;
+
     public BorrowingsViewModel(IApiClient api)
     {
         _api = api;
@@ -36,14 +42,21 @@ public partial class BorrowingsViewModel : ViewModelBase
     [RelayCommand]
     public async Task LoadBorrowingsAsync()
     {
+        IsLoading = true;
         try
         {
-            ActiveBorrowings.Clear();
             var items = await _api.GetActiveBorrowingsAsync();
+            ActiveBorrowings.Clear();
             foreach (var item in items)
             {
                 ActiveBorrowings.Add(item);
             }
+        }
+        catch (ApiClientException ex)
+        {
+            HasMessage = true;
+            IsSuccess = false;
+            StatusMessage = ex.Message;
         }
         catch (Exception ex)
         {
@@ -51,12 +64,17 @@ public partial class BorrowingsViewModel : ViewModelBase
             IsSuccess = false;
             StatusMessage = $"Unable to load borrowings: {ex.Message}";
         }
+        finally
+        {
+            IsLoading = false;
+        }
     }
 
     [RelayCommand]
-    private async Task ReturnAsync()
+    public async Task ReturnAsync()
     {
         HasMessage = false;
+        HasUnknownOutcome = false;
 
         if (SelectedBorrowing is null)
         {
@@ -66,14 +84,45 @@ public partial class BorrowingsViewModel : ViewModelBase
             return;
         }
 
-        var result = await _api.ReturnEquipmentAsync(SelectedBorrowing.Id);
-        StatusMessage = result.Message;
-        IsSuccess = result.Success;
-        HasMessage = true;
-
-        if (result.Success)
+        IsLoading = true;
+        try
         {
-            await LoadBorrowingsAsync();
+            ApiOperationResult result = await _api.ReturnEquipmentAsync(SelectedBorrowing.Id);
+            StatusMessage = result.Message;
+            IsSuccess = result.Success;
+            HasMessage = true;
+            HasUnknownOutcome = result.Outcome == ApiOutcomeKind.UnknownOutcome;
+
+            if (result.Success)
+            {
+                var items = await _api.GetActiveBorrowingsAsync();
+                ActiveBorrowings.Clear();
+                foreach (var item in items)
+                {
+                    ActiveBorrowings.Add(item);
+                }
+            }
+            else if (result.Outcome == ApiOutcomeKind.UnknownOutcome)
+            {
+                // Do not retry mutation; attempt read-only refresh to verify current state
+                try
+                {
+                    var items = await _api.GetActiveBorrowingsAsync();
+                    ActiveBorrowings.Clear();
+                    foreach (var item in items)
+                    {
+                        ActiveBorrowings.Add(item);
+                    }
+                }
+                catch
+                {
+                    // Preserve unknown-outcome warning if API remains unreachable
+                }
+            }
+        }
+        finally
+        {
+            IsLoading = false;
         }
     }
 }
