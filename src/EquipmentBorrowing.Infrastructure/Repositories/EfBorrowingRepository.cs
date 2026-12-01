@@ -39,6 +39,7 @@ public sealed class EfBorrowingRepository : IBorrowingRepository
             .AsNoTracking()
             .Where(b => b.Status == BorrowingStatus.Active)
             .OrderByDescending(b => b.DateBorrowed)
+            .ThenBy(b => b.Id)
             .ToListAsync(cancellationToken);
     }
 
@@ -49,6 +50,7 @@ public sealed class EfBorrowingRepository : IBorrowingRepository
             .AsNoTracking()
             .Where(b => b.StudentId == studentId)
             .OrderByDescending(b => b.DateBorrowed)
+            .ThenBy(b => b.Id)
             .ToListAsync(cancellationToken);
     }
 
@@ -59,6 +61,7 @@ public sealed class EfBorrowingRepository : IBorrowingRepository
             .AsNoTracking()
             .Where(b => b.EquipmentId == equipmentId)
             .OrderByDescending(b => b.DateBorrowed)
+            .ThenBy(b => b.Id)
             .ToListAsync(cancellationToken);
     }
 
@@ -94,7 +97,7 @@ public sealed class EfBorrowingRepository : IBorrowingRepository
 
         query = sortBy?.ToLower() switch
         {
-            "expectedreturn" or "due" => ascending
+            "expectedreturndate" or "expectedreturn" or "due" => ascending
                 ? query.OrderBy(b => b.ExpectedReturnDate).ThenBy(b => b.Id)
                 : query.OrderByDescending(b => b.ExpectedReturnDate).ThenBy(b => b.Id),
             _ => ascending

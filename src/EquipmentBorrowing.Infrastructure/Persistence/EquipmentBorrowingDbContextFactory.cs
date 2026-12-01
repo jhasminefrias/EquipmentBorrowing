@@ -11,7 +11,7 @@ public class EquipmentBorrowingDbContextFactory : IDesignTimeDbContextFactory<Eq
 
         // Default local development connection string (configurable via environment variable)
         string connectionString = Environment.GetEnvironmentVariable("EQUIPMENT_DB_CONNECTION")
-            ?? "Host=localhost;Port=5432;Database=equipment_borrowing;Username=postgres;Password=frias";
+            ?? "Host=localhost;Port=5432;Database=equipment_borrowing;Username=postgres;Password=postgres";
 
         optionsBuilder.UseNpgsql(connectionString);
 

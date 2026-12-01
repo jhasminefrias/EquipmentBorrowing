@@ -37,11 +37,11 @@ public sealed class CheckOutMultipleEquipmentService
         CheckOutMultipleRequest request,
         CancellationToken cancellationToken = default)
     {
-        // 1. BR-12: Must request at least two distinct items
+        // 1. BR-12: Must request at least two distinct items and contain no duplicates
         var distinctItemIds = request.EquipmentIds.Distinct().ToList();
-        if (distinctItemIds.Count < 2)
+        if (distinctItemIds.Count < 2 || distinctItemIds.Count != request.EquipmentIds.Count)
         {
-            return new CheckOutMultipleResult(false, "Multi-item checkout requires at least two distinct equipment items.", []);
+            return new CheckOutMultipleResult(false, "Multi-item checkout requires at least two distinct equipment items without duplicates.", []);
         }
 
         // 2. BR-11: Expected return date must be later than checkout date
@@ -116,10 +116,10 @@ public sealed class CheckOutMultipleEquipmentService
                 $"Successfully checked out {createdBorrowings.Count} equipment items for {student.FullName}.",
                 createdBorrowings);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            await _unitOfWork.RollbackAsync(cancellationToken);
-            return new CheckOutMultipleResult(false, $"Database transaction failed and was rolled back: {ex.Message}", []);
+            await _unitOfWork.RollbackAsync(CancellationToken.None);
+            throw;
         }
     }
 }
