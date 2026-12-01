@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace EquipmentBorrowing.Api.DTOs;
 
 public sealed record BorrowingResponseDto(
@@ -13,15 +15,17 @@ public sealed record BorrowingResponseDto(
     string? EquipmentName = null,
     string? EquipmentCode = null);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SingleBorrowRequestDto(
-    int StudentId,
-    int EquipmentId,
-    DateOnly ExpectedReturnDate);
+    [property: JsonRequired] int StudentId,
+    [property: JsonRequired] int EquipmentId,
+    [property: JsonRequired] DateOnly ExpectedReturnDate);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CheckoutMultipleRequestDto(
-    int StudentId,
-    IReadOnlyList<int> EquipmentIds,
-    DateOnly ExpectedReturnDate);
+    [property: JsonRequired] int StudentId,
+    [property: JsonRequired] IReadOnlyList<int> EquipmentIds,
+    [property: JsonRequired] DateOnly ExpectedReturnDate);
 
 public sealed record CheckoutMultipleResponseDto(
     IReadOnlyList<BorrowingResponseDto> Borrowings);

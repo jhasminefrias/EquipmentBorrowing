@@ -37,14 +37,16 @@ builder.Services.AddSwaggerGen(c =>
     });
 });
 
-// 3. PostgreSQL Database Connection (Secret-free via environment variable)
+// 3. PostgreSQL Database Connection (Secret-free via environment variable or user secrets)
 string connectionString = Environment.GetEnvironmentVariable("EQUIPMENT_DB_CONNECTION")
-    ?? "Host=localhost;Port=5432;Database=equipment_borrowing;Username=postgres;Password=frias";
+    ?? builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? "Host=localhost;Port=5432;Database=equipment_borrowing;Username=postgres;Password=postgres";
 
 builder.Services.AddDbContext<EquipmentBorrowingDbContext>(options =>
     options.UseNpgsql(connectionString));
 
-// 4. Register Repositories and Unit of Work
+// 4. Register TimeProvider, Repositories, and Unit of Work
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IStudentRepository, EfStudentRepository>();
 builder.Services.AddScoped<IEquipmentRepository, EfEquipmentRepository>();
 builder.Services.AddScoped<IBorrowingRepository, EfBorrowingRepository>();
@@ -109,3 +111,5 @@ app.UseCors();
 app.MapControllers();
 
 app.Run();
+
+public partial class Program { }

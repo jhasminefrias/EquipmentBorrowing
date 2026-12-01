@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace EquipmentBorrowing.Api.DTOs;
 
 public sealed record EquipmentResponseDto(
@@ -7,12 +9,14 @@ public sealed record EquipmentResponseDto(
     string? Description,
     bool IsAvailable);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateEquipmentRequestDto(
-    string EquipmentCode,
-    string Name,
+    [property: JsonRequired] string EquipmentCode,
+    [property: JsonRequired] string Name,
     string? Description);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record UpdateEquipmentRequestDto(
-    string EquipmentCode,
-    string Name,
+    [property: JsonRequired] string EquipmentCode,
+    [property: JsonRequired] string Name,
     string? Description);

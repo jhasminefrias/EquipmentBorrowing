@@ -17,6 +17,7 @@ public class BorrowingsController : ControllerBase
     private readonly BorrowEquipmentService _borrowService;
     private readonly ReturnEquipmentService _returnService;
     private readonly CheckOutMultipleEquipmentService _multiCheckoutService;
+    private readonly TimeProvider _timeProvider;
 
     public BorrowingsController(
         IBorrowingRepository borrowingRepository,
@@ -24,7 +25,8 @@ public class BorrowingsController : ControllerBase
         IEquipmentRepository equipmentRepository,
         BorrowEquipmentService borrowService,
         ReturnEquipmentService returnService,
-        CheckOutMultipleEquipmentService multiCheckoutService)
+        CheckOutMultipleEquipmentService multiCheckoutService,
+        TimeProvider timeProvider)
     {
         _borrowingRepository = borrowingRepository;
         _studentRepository = studentRepository;
@@ -32,13 +34,18 @@ public class BorrowingsController : ControllerBase
         _borrowService = borrowService;
         _returnService = returnService;
         _multiCheckoutService = multiCheckoutService;
+        _timeProvider = timeProvider;
     }
 
     // API-10: POST /api/v1/borrowings
     [HttpPost("borrowings")]
+    [ProducesResponseType(typeof(BorrowingResponseDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<BorrowingResponseDto>> IssueSingle([FromBody] SingleBorrowRequestDto request, CancellationToken ct)
     {
-        DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+        DateOnly today = DateOnly.FromDateTime(_timeProvider.GetLocalNow().LocalDateTime);
         if (request.ExpectedReturnDate <= today)
         {
             return BadRequest(new ErrorResponseDto("INVALID_RETURN_DATE", "Expected return date must be later than the checkout date."));
@@ -82,17 +89,21 @@ public class BorrowingsController : ControllerBase
 
     // API-11: POST /api/v1/checkout-requests (Atomic Multi-Item Checkout)
     [HttpPost("checkout-requests")]
+    [ProducesResponseType(typeof(CheckoutMultipleResponseDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<CheckoutMultipleResponseDto>> IssueMultiple([FromBody] CheckoutMultipleRequestDto request, CancellationToken ct)
     {
-        DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+        DateOnly today = DateOnly.FromDateTime(_timeProvider.GetLocalNow().LocalDateTime);
         if (request.ExpectedReturnDate <= today)
         {
             return BadRequest(new ErrorResponseDto("INVALID_RETURN_DATE", "Expected return date must be later than the checkout date."));
         }
 
-        if (request.EquipmentIds == null || request.EquipmentIds.Distinct().Count() < 2)
+        if (request.EquipmentIds == null || request.EquipmentIds.Count < 2 || request.EquipmentIds.Distinct().Count() != request.EquipmentIds.Count)
         {
-            return BadRequest(new ErrorResponseDto("INVALID_EQUIPMENT_COUNT", "Multi-item checkout requires at least two distinct equipment items."));
+            return BadRequest(new ErrorResponseDto("INVALID_EQUIPMENT_COUNT", "Multi-item checkout requires at least two distinct equipment items without duplicates."));
         }
 
         var student = await _studentRepository.GetByIdAsync(request.StudentId, ct);
@@ -141,6 +152,9 @@ public class BorrowingsController : ControllerBase
 
     // API-12: POST /api/v1/borrowings/{id}/return
     [HttpPost("borrowings/{id:int}/return")]
+    [ProducesResponseType(typeof(BorrowingResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<BorrowingResponseDto>> ReturnBorrowing(int id, [FromBody] object? emptyBody, CancellationToken ct)
     {
         var borrowing = await _borrowingRepository.GetByIdAsync(id, ct);
@@ -154,7 +168,7 @@ public class BorrowingsController : ControllerBase
             return Conflict(new ErrorResponseDto("ALREADY_RETURNED", $"Borrowing #{id} has already been returned."));
         }
 
-        DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+        DateOnly today = DateOnly.FromDateTime(_timeProvider.GetLocalNow().LocalDateTime);
         var req = new ReturnEquipmentRequest(id, today);
         var result = await _returnService.ReturnAsync(req, ct);
 
@@ -182,6 +196,8 @@ public class BorrowingsController : ControllerBase
 
     // API-13: GET /api/v1/borrowings/{id}
     [HttpGet("borrowings/{id:int}")]
+    [ProducesResponseType(typeof(BorrowingResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<BorrowingResponseDto>> GetById(int id, CancellationToken ct)
     {
         var borrowing = await _borrowingRepository.GetByIdAsync(id, ct);
@@ -209,6 +225,8 @@ public class BorrowingsController : ControllerBase
 
     // API-14: GET /api/v1/borrowings?search=...&status=Active|Returned|All&sort=borrowedDate|expectedReturnDate&direction=asc|desc
     [HttpGet("borrowings")]
+    [ProducesResponseType(typeof(IReadOnlyList<BorrowingResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IReadOnlyList<BorrowingResponseDto>>> SearchBorrowings(
         [FromQuery] string? search,
         [FromQuery] string status = "All",

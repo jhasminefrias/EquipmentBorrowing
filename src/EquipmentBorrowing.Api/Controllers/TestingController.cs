@@ -7,6 +7,7 @@ namespace EquipmentBorrowing.Api.Controllers;
 
 [ApiController]
 [Route("api/v1/testing")]
+[ApiExplorerSettings(IgnoreApi = true)]
 public class TestingController : ControllerBase
 {
     private readonly EquipmentBorrowingDbContext _context;

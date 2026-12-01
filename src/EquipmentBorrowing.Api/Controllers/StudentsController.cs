@@ -30,6 +30,8 @@ public class StudentsController : ControllerBase
 
     // API-02: GET /api/v1/students?search=...
     [HttpGet]
+    [ProducesResponseType(typeof(IReadOnlyList<StudentResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IReadOnlyList<StudentResponseDto>>> GetAll([FromQuery] string? search, CancellationToken ct)
     {
         var students = await _studentRepository.GetAllAsync(ct);
@@ -54,6 +56,8 @@ public class StudentsController : ControllerBase
 
     // API-03: GET /api/v1/students/{id}
     [HttpGet("{id:int}")]
+    [ProducesResponseType(typeof(StudentResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<StudentResponseDto>> GetById(int id, CancellationToken ct)
     {
         var student = await _studentRepository.GetByIdAsync(id, ct);
@@ -72,6 +76,9 @@ public class StudentsController : ControllerBase
 
     // API-04: POST /api/v1/students
     [HttpPost]
+    [ProducesResponseType(typeof(StudentResponseDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<StudentResponseDto>> Create([FromBody] CreateStudentRequestDto request, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.StudentNumber) || string.IsNullOrWhiteSpace(request.FullName))
@@ -97,6 +104,10 @@ public class StudentsController : ControllerBase
 
     // API-05: PUT /api/v1/students/{id}
     [HttpPut("{id:int}")]
+    [ProducesResponseType(typeof(StudentResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<StudentResponseDto>> Update(int id, [FromBody] UpdateStudentRequestDto request, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.StudentNumber) || string.IsNullOrWhiteSpace(request.FullName))
@@ -126,6 +137,9 @@ public class StudentsController : ControllerBase
 
     // API-06: PATCH /api/v1/students/{id}/eligibility
     [HttpPatch("{id:int}/eligibility")]
+    [ProducesResponseType(typeof(StudentResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<StudentResponseDto>> ChangeEligibility(int id, [FromBody] ChangeEligibilityRequestDto request, CancellationToken ct)
     {
         var existing = await _studentRepository.GetByIdAsync(id, ct);
@@ -147,6 +161,8 @@ public class StudentsController : ControllerBase
 
     // API-15: GET /api/v1/students/{id}/borrowings
     [HttpGet("{id:int}/borrowings")]
+    [ProducesResponseType(typeof(IReadOnlyList<BorrowingResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<IReadOnlyList<BorrowingResponseDto>>> GetStudentHistory(int id, CancellationToken ct)
     {
         var student = await _studentRepository.GetByIdAsync(id, ct);

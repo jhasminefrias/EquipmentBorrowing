@@ -9,15 +9,18 @@ public sealed record StudentResponseDto(
     string? Contact,
     bool IsEligible);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateStudentRequestDto(
-    string StudentNumber,
-    string FullName,
+    [property: JsonRequired] string StudentNumber,
+    [property: JsonRequired] string FullName,
     string? Contact);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record UpdateStudentRequestDto(
-    string StudentNumber,
-    string FullName,
+    [property: JsonRequired] string StudentNumber,
+    [property: JsonRequired] string FullName,
     string? Contact);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ChangeEligibilityRequestDto(
-    bool IsEligible);
+    [property: JsonRequired] bool IsEligible);

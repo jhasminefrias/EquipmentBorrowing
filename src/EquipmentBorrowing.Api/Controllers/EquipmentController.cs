@@ -29,6 +29,8 @@ public class EquipmentController : ControllerBase
 
     // API-01: GET /api/v1/equipment?available=true
     [HttpGet]
+    [ProducesResponseType(typeof(IReadOnlyList<EquipmentResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IReadOnlyList<EquipmentResponseDto>>> GetAll([FromQuery] string? available, CancellationToken ct)
     {
         bool? filterAvailable = null;
@@ -65,6 +67,8 @@ public class EquipmentController : ControllerBase
 
     // API-07: GET /api/v1/equipment/{id}
     [HttpGet("{id:int}")]
+    [ProducesResponseType(typeof(EquipmentResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<EquipmentResponseDto>> GetById(int id, CancellationToken ct)
     {
         var item = await _equipmentRepository.GetByIdAsync(id, ct);
@@ -83,6 +87,9 @@ public class EquipmentController : ControllerBase
 
     // API-08: POST /api/v1/equipment
     [HttpPost]
+    [ProducesResponseType(typeof(EquipmentResponseDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<EquipmentResponseDto>> Create([FromBody] CreateEquipmentRequestDto request, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.EquipmentCode) || string.IsNullOrWhiteSpace(request.Name))
@@ -108,6 +115,10 @@ public class EquipmentController : ControllerBase
 
     // API-09: PUT /api/v1/equipment/{id}
     [HttpPut("{id:int}")]
+    [ProducesResponseType(typeof(EquipmentResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<EquipmentResponseDto>> Update(int id, [FromBody] UpdateEquipmentRequestDto request, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.EquipmentCode) || string.IsNullOrWhiteSpace(request.Name))
@@ -137,6 +148,8 @@ public class EquipmentController : ControllerBase
 
     // API-16: GET /api/v1/equipment/{id}/borrowings
     [HttpGet("{id:int}/borrowings")]
+    [ProducesResponseType(typeof(IReadOnlyList<BorrowingResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponseDto), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<IReadOnlyList<BorrowingResponseDto>>> GetEquipmentHistory(int id, CancellationToken ct)
     {
         var item = await _equipmentRepository.GetByIdAsync(id, ct);
