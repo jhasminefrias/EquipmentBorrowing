@@ -1,64 +1,56 @@
 using EquipmentBorrowing.Application.Services;
 using EquipmentBorrowing.Domain;
 using EquipmentBorrowing.Infrastructure.Repositories;
+using Xunit;
 
 namespace EquipmentBorrowing.Tests;
 
-public static class ReturnEquipmentServiceTests
+public class ReturnEquipmentServiceTests
 {
-    public static async Task ReturnAsync_ReturnsSuccess_WhenActiveBorrowingExists()
+    [Fact]
+    public async Task ReturnAsync_ReturnsSuccess_WhenActiveBorrowingExists()
     {
-        DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+        DateOnly today = new(2026, 11, 10);
         var (service, equipmentRepo, borrowingRepo) = CreateService(today);
 
         var request = new ReturnEquipmentRequest(1, today);
         ReturnEquipmentResult result = await service.ReturnAsync(request);
 
-        if (!result.Succeeded)
-        {
-            throw new InvalidOperationException($"Expected return to succeed, but failed: {result.Message}");
-        }
+        Assert.True(result.Succeeded);
 
         Borrowing? borrowing = await borrowingRepo.GetByIdAsync(1);
-        if (borrowing?.Status != BorrowingStatus.Returned)
-        {
-            throw new InvalidOperationException("Expected borrowing status to be Returned.");
-        }
+        Assert.NotNull(borrowing);
+        Assert.Equal(BorrowingStatus.Returned, borrowing!.Status);
 
         Equipment? equipment = await equipmentRepo.GetByIdAsync(1);
-        if (equipment?.IsAvailable != true)
-        {
-            throw new InvalidOperationException("Expected equipment to be marked available.");
-        }
+        Assert.NotNull(equipment);
+        Assert.True(equipment!.IsAvailable);
     }
 
-    public static async Task ReturnAsync_ReturnsFailure_WhenBorrowingDoesNotExist()
+    [Fact]
+    public async Task ReturnAsync_ReturnsFailure_WhenBorrowingDoesNotExist()
     {
-        DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+        DateOnly today = new(2026, 11, 10);
         var (service, _, _) = CreateService(today);
 
         var request = new ReturnEquipmentRequest(999, today);
         ReturnEquipmentResult result = await service.ReturnAsync(request);
 
-        if (result.Succeeded)
-        {
-            throw new InvalidOperationException("Expected non-existent borrowing return to fail.");
-        }
+        Assert.False(result.Succeeded);
     }
 
-    public static async Task ReturnAsync_ReturnsFailure_WhenBorrowingAlreadyReturned()
+    [Fact]
+    public async Task ReturnAsync_ReturnsFailure_WhenBorrowingAlreadyReturned()
     {
-        DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+        DateOnly today = new(2026, 11, 10);
         var (service, _, _) = CreateService(today);
 
         var request = new ReturnEquipmentRequest(1, today);
-        await service.ReturnAsync(request);
+        ReturnEquipmentResult firstResult = await service.ReturnAsync(request);
+        Assert.True(firstResult.Succeeded);
 
         ReturnEquipmentResult secondResult = await service.ReturnAsync(request);
-        if (secondResult.Succeeded)
-        {
-            throw new InvalidOperationException("Expected repeated return on already returned item to fail.");
-        }
+        Assert.False(secondResult.Succeeded);
     }
 
     private static (ReturnEquipmentService Service, InMemoryEquipmentRepository EquipmentRepo, InMemoryBorrowingRepository BorrowingRepo) CreateService(DateOnly today)

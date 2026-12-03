@@ -1,23 +1,23 @@
 using EquipmentBorrowing.Application.Services;
 using EquipmentBorrowing.Domain;
 using EquipmentBorrowing.Infrastructure.Repositories;
+using Xunit;
 
 namespace EquipmentBorrowing.Tests;
 
-public static class BorrowEquipmentServiceTests
+public class BorrowEquipmentServiceTests
 {
-    public static async Task BorrowAsync_ReturnsFailure_WhenStudentDoesNotExist()
+    [Fact]
+    public async Task BorrowAsync_ReturnsFailure_WhenStudentDoesNotExist()
     {
         var service = CreateService();
-        DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+        DateOnly today = new(2026, 11, 10);
 
         BorrowEquipmentResult result = await service.BorrowAsync(
             new BorrowEquipmentRequest(999, 1, today, today.AddDays(7)));
 
-        if (result.Succeeded)
-        {
-            throw new InvalidOperationException("Expected borrowing request to fail.");
-        }
+        Assert.False(result.Succeeded);
+        Assert.Null(result.Borrowing);
     }
 
     private static BorrowEquipmentService CreateService()
