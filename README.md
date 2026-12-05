@@ -745,3 +745,92 @@ To mark the submission milestones in Git:
    git push origin main --tags
    ```
 
+---
+
+# Laboratory Activity 6: Automated Verification and Regression Testing
+
+Laboratory Activity 6 adds an automated **xUnit integration, persistence, and contract verification suite** (`tests/EquipmentBorrowing.Tests`) exercising the real ASP.NET Core HTTP pipeline (`WebApplicationFactory<Program>` and actual child-process API restarts) backed by an isolated disposable **PostgreSQL** database (`equipment_borrowing_test`), alongside Desktop HTTP resilience improvements and defect fixes uncovered during testing.
+
+---
+
+## 1. Test Environment & Secret-Free Setup
+
+### Credentials & Configuration
+- **No passwords or real user secrets are stored in Git.**
+- Both `EquipmentBorrowing.Api` and `EquipmentBorrowing.Tests` resolve PostgreSQL connections from environment variables or local `.NET User Secrets`:
+  - `EQUIPMENT_TEST_DB_CONNECTION`: Isolated PostgreSQL test database connection string (used by `PostgresApiFactory` in xUnit).
+  - `EQUIPMENT_DB_CONNECTION`: Development PostgreSQL connection string (if `EQUIPMENT_TEST_DB_CONNECTION` is unset, `PostgresApiFactory` derives the connection and targets `Database=equipment_borrowing_test`).
+  - Optional local `.NET User Secrets`: `dotnet user-secrets set "ConnectionStrings:DefaultConnection" "<your-local-conn-string>" --project src/EquipmentBorrowing.Api`
+
+### Setting Test Environment Variables (Example)
+```powershell
+$env:EQUIPMENT_TEST_DB_CONNECTION="Host=localhost;Port=5432;Database=equipment_borrowing_test;Username=postgres;Password=<your_password>"
+```
+
+### Applying Migrations to Development and Test Databases
+```powershell
+dotnet ef database update --project src/EquipmentBorrowing.Infrastructure --startup-project src/EquipmentBorrowing.Api
+```
+Note: `PostgresApiFactory.InitializeAsync()` automatically runs `MigrateAsync()` against `equipment_borrowing_test` before executing the integration suite, including the Lab 6 migration `20261201040711_AddNormalizedUniqueIndexes` (`LOWER(BTRIM("StudentNumber"))` and `LOWER(BTRIM("AssetTag"))`).
+
+---
+
+## 2. Deterministic Fixtures & Isolation (`D = 2026-11-10`)
+
+- **Fixed Clock (`FixedTimeProvider`):** Replaces `TimeProvider.System` during automated tests so local calendar date `D` is deterministically `2026-11-10`.
+- **Sequential Database Collection (`[Collection("PostgresIntegration")]`):** Prevents concurrent test mutation collisions on `equipment_borrowing_test`.
+- **Per-Test / Subcase Reset:** Before each test and subcase (`TC6-E02`), `PostgresApiFactory.ResetControlledDatasetAsync()` truncates `"Borrowings"`, `"Equipment"`, `"Students"` with `RESTART IDENTITY CASCADE` and seeds `S1–S4`, `E1–E7`, and `B1–B4` relative to `D = 2026-11-10`.
+- **Fresh Independent PostgreSQL Readbacks:** Every persistence and rollback claim disposes the request scope/context and verifies rows through a new `EquipmentBorrowingDbContext` or `NpgsqlConnection`.
+
+---
+
+## 3. Running the Automated Test Suite
+
+Run all 27 xUnit unit and PostgreSQL/HTTP integration tests:
+```powershell
+dotnet test --verbosity normal
+```
+
+### Test Organization (`tests/EquipmentBorrowing.Tests`)
+- **Unit Tests (`BorrowEquipmentServiceTests.cs`, `ReturnEquipmentServiceTests.cs`):** 4 pure application-rule xUnit `[Fact]` tests using in-memory repositories (proves application logic only; does **not** prove PostgreSQL constraints or transactions).
+- **Use-Case & Workflow Integration Tests:**
+  - `Integration/UseCaseEquipmentAndStudentTests.cs`: `TC6-U01`, `TC6-U02`, `TC6-U12`, `TC6-U13`, `TC6-U14`, `TC6-U15`, `TC6-U16`.
+  - `Integration/UseCaseBorrowingAndQueryTests.cs`: `TC6-U03`, `TC6-U04`, `TC6-U05`, `TC6-U06`, `TC6-U07`, `TC6-U08`, `TC6-U09`.
+- **Edge, Constraint, Failure & Recovery Tests:**
+  - `Integration/EdgeIntegrityAndRecoveryTests.cs`: `TC6-E01`–`TC6-E08` plus `R2_OpenApiDocument_PublishesAllSixteenContractsAndConsistentSchemas`.
+  - `TC6-E08` runs both fresh-connection verification and a real child-process stop/restart harness executing the compiled `EquipmentBorrowing.Api.dll` binary against PostgreSQL.
+
+### Limits of Test Doubles
+- **In-memory repository unit tests** verify service rules independently of EF Core and database I/O, and cannot substantiate PostgreSQL index or ACID rollback guarantees.
+- **`TC6-E07a` (`TransportStubHandler`) and `TC6-E07c` (`CommitAckDropDelegatingHandler`)** simulate socket refusal before HTTP dispatch and response-stream loss after commit dispatch. `TC6-E07c` executes the real API + PostgreSQL commit before dropping the response acknowledgement, then inspects genuine PostgreSQL state without auto-retrying the `POST`.
+
+---
+
+## 4. Manual Acceptance Checks (`MA6-01` & `MA6-02`)
+
+Before finalizing submission, perform the two supervised manual UI checks with `EquipmentBorrowing.Api` and `EquipmentBorrowing.Desktop`:
+
+1. **`MA6-01` — Desktop Responsiveness, Error Distinction & Recovery:**
+   - Start PostgreSQL and `EquipmentBorrowing.Api`, then start `EquipmentBorrowing.Desktop`.
+   - Click **Refresh** and observe the `"Loading..."` status indicator while UI controls remain responsive.
+   - Stop `EquipmentBorrowing.Api` (`Ctrl+C`), click **Refresh** or **Borrow Equipment**, and verify the Desktop displays an unreachable-API message (no bogus HTTP status code).
+   - Restart `EquipmentBorrowing.Api`, click **Refresh**, and verify data reloads cleanly.
+2. **`MA6-02` — Independent API, OpenAPI & Cross-Client Synchronization:**
+   - Run `EquipmentBorrowing.Api` with Desktop closed; open `http://localhost:5000/swagger` and confirm all API-01–16 endpoints and schemas match.
+   - Mutate data via Swagger or `curl` (e.g., issue a loan or register a student/equipment item), launch/click **Refresh** in `EquipmentBorrowing.Desktop`, and confirm the UI updates to reflect the PostgreSQL state.
+   - Record your observed UI results in [LAB_ACTIVITY_6_EVIDENCE.md](LAB_ACTIVITY_6_EVIDENCE.md).
+
+---
+
+## 5. Traceability, Defects & Submission Evidence
+
+Full details for Lab 6 — including the **Implementation Baseline Record** (authentic Lab 5 baseline commit `3d16e3f`), **Requirements Traceability Matrix (`UC-01`–`UC-16`)**, **API Coverage Check (`API-01`–`API-16`)**, **Test Execution Record (`TC6-U01`–`E08`, `MA6-01`, `MA6-02`)**, and **Defect/Regression Log (`DEF-01`–`DEF-06`)** — are recorded in [LAB_ACTIVITY_6_EVIDENCE.md](LAB_ACTIVITY_6_EVIDENCE.md).
+
+### Final Lab 6 Git Tagging
+After completing manual checks `MA6-01`/`MA6-02` and committing all Lab 6 changes:
+```powershell
+git tag lab6-submitted
+git push origin main --tags
+```
+
+
